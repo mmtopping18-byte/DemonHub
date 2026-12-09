@@ -40,12 +40,23 @@ local function runHub(key)
 	if not ok then warn("[" .. HUB_NAME .. "] Failed to load: " .. tostring(err)) end
 end
 
--- Auto-load if a key was saved before
+-- Auto-load ONLY if a lifetime key was saved.
+-- (Your protected script saves the key itself, and only when LuaProtect says it's lifetime.)
+local startMessage = ""
 if isfile and isfile(SAVE_FILE) then
 	local saved = readfile(SAVE_FILE)
 	if saved and #saved > 0 then
-		runHub(saved)
-		return
+		getgenv().DemonicHub_KeyOK = nil
+		task.spawn(runHub, saved)
+		-- The protected script sets DemonicHub_KeyOK as soon as LuaProtect accepts the key.
+		local waited = 0
+		while not getgenv().DemonicHub_KeyOK and waited < 20 do
+			waited += task.wait(0.25)
+		end
+		if getgenv().DemonicHub_KeyOK then return end
+		-- Saved key no longer works (revoked/deleted): forget it and ask for a new one.
+		pcall(delfile, SAVE_FILE)
+		startMessage = "Your saved key stopped working. Enter a new key."
 	end
 end
 
@@ -113,10 +124,11 @@ local status = Instance.new("TextLabel")
 status.Size = UDim2.new(1, -30, 0, 30)
 status.Position = UDim2.fromOffset(15, 130)
 status.BackgroundTransparency = 1
-status.Text = ""
+status.Text = startMessage
 status.Font = Enum.Font.Gotham
 status.TextSize = 13
-status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.TextColor3 = startMessage ~= "" and Color3.fromRGB(255, 90, 90) or Color3.fromRGB(200, 200, 200)
+status.TextWrapped = true
 status.Parent = frame
 
 -- Dragging
@@ -160,7 +172,7 @@ submit.MouseButton1Click:Connect(function()
 		status.Text = "Please enter a key."
 		return
 	end
-	if writefile then pcall(writefile, SAVE_FILE, key) end
+	-- Not saved here: the protected script saves it only if it's a lifetime key.
 	status.TextColor3 = Color3.fromRGB(90, 255, 120)
 	status.Text = "Loading..."
 	task.wait(0.3)
