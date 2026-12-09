@@ -134,10 +134,14 @@ local holderScale = Instance.new("UIScale")
 holderScale.Scale = 0.6
 holderScale.Parent = holder
 
--- Soft animated glow (3 layers, bigger = fainter)
+-- Smooth animated glow: many thin, very faint layers stacked so the light
+-- fades out evenly from the border (no visible steps).
+local GLOW_LAYERS = 16
+local GLOW_SIZE = 30 -- how far the glow reaches, in pixels
 local spinners = {}
-for i, layer in ipairs({ { 6, 0.72 }, { 14, 0.85 }, { 24, 0.93 } }) do
-	local pad, transp = layer[1], layer[2]
+local glowLayers = {}
+for i = 1, GLOW_LAYERS do
+	local pad = math.floor(i * GLOW_SIZE / GLOW_LAYERS + 0.5)
 	local g = Instance.new("Frame")
 	g.Size = UDim2.new(1, pad * 2, 1, pad * 2)
 	g.Position = UDim2.fromOffset(-pad, -pad)
@@ -151,7 +155,7 @@ for i, layer in ipairs({ { 6, 0.72 }, { 14, 0.85 }, { 24, 0.93 } }) do
 	grad.Color = accentSequence()
 	grad.Parent = g
 	table.insert(spinners, grad)
-	tween(g, 0.6, { BackgroundTransparency = transp })
+	table.insert(glowLayers, g)
 end
 
 -- Card
@@ -178,6 +182,34 @@ local strokeGrad = Instance.new("UIGradient")
 strokeGrad.Color = accentSequence()
 strokeGrad.Parent = stroke
 table.insert(spinners, strokeGrad)
+
+-- Bright light streaks racing around the border (sits on top of the card's edge)
+local shine = Instance.new("Frame")
+shine.Size = UDim2.fromScale(1, 1)
+shine.BackgroundTransparency = 1
+shine.ZIndex = 3
+shine.Parent = holder
+corner(shine, 14)
+local shineStroke = Instance.new("UIStroke")
+shineStroke.Thickness = 2.5
+shineStroke.Color = Color3.new(1, 1, 1)
+shineStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+shineStroke.Parent = shine
+local shineGrad = Instance.new("UIGradient")
+shineGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, THEME.Accent3),
+	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(255, 235, 220)),
+	ColorSequenceKeypoint.new(1, THEME.Accent1),
+})
+-- Only a narrow band is visible: it crosses the border at two points = two streaks
+shineGrad.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 1),
+	NumberSequenceKeypoint.new(0.43, 1),
+	NumberSequenceKeypoint.new(0.5, 0),
+	NumberSequenceKeypoint.new(0.57, 1),
+	NumberSequenceKeypoint.new(1, 1),
+})
+shineGrad.Parent = shineStroke
 
 -- Rising embers layer
 local embers = Instance.new("Frame")
@@ -318,14 +350,21 @@ local function makeButton(text, xScale, xOffset, primary)
 	b.Position = UDim2.new(xScale, xOffset, 0, 140)
 	b.BackgroundColor3 = primary and Color3.new(1, 1, 1) or THEME.Field
 	b.BorderSizePixel = 0
-	b.Text = text
-	b.Font = Enum.Font.GothamBold
-	b.TextSize = 14
-	b.TextColor3 = THEME.Text
+	b.Text = "" -- text lives in a child label so the button's gradient can't tint it
 	b.AutoButtonColor = false
 	b.ZIndex = 3
 	b.Parent = card
 	corner(b, 9)
+	local txt = Instance.new("TextLabel")
+	txt.Size = UDim2.fromScale(1, 1)
+	txt.BackgroundTransparency = 1
+	txt.Text = text
+	txt.Font = Enum.Font.GothamBold
+	txt.TextSize = 14
+	txt.TextColor3 = THEME.Text
+	txt.TextStrokeTransparency = primary and 0.75 or 1
+	txt.ZIndex = 4
+	txt.Parent = b
 	local s = Instance.new("UIScale")
 	s.Parent = b
 	local st = Instance.new("UIStroke")
@@ -427,10 +466,17 @@ end
 -- Animation loop: spinning border/glow, breathing background, moving title shine, light sweep
 do
 	local t = 0
+	local intro = 0
 	bind(RunService.RenderStepped:Connect(function(dt)
 		t += dt
-		local rot = (t * 80) % 360
+		intro = math.min(1, intro + dt * 1.5)
+		local rot = (t * 50) % 360
 		for _, g in ipairs(spinners) do g.Rotation = rot end
+		-- Streaks race the opposite way, faster
+		shineGrad.Rotation = (-t * 140) % 360
+		-- Glow gently "breathes"
+		local alpha = 0.05 * (1 + 0.35 * math.sin(t * 2.2)) * intro
+		for _, g in ipairs(glowLayers) do g.BackgroundTransparency = 1 - alpha end
 		bgGrad.Rotation = 90 + math.sin(t * 0.7) * 30
 		titleGrad.Offset = Vector2.new(((t * 0.45) % 2) - 1, 0)
 		local sweepX = ((t * 0.25) % 1.6) - 0.4
