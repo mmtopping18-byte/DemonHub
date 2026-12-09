@@ -1,0 +1,139 @@
+-- ===== CONFIG =====
+local LOADER_URL  = "https://cdn.luaprotect.dev/u/1e1cc5/lAuMLb6Dzu88p4Bj"
+local GET_KEY_URL = "https://discord.gg/jZJEsQfuhs"
+local HUB_NAME    = "Demonic Hub"
+local SAVE_FILE   = "DemonicHub_Key.txt"
+-- ==================
+
+local UIS = game:GetService("UserInputService")
+
+local function runHub(key)
+	getgenv().script_key = key
+	local ok, err = pcall(function()
+		loadstring(game:HttpGet(LOADER_URL))()
+	end)
+	if not ok then warn("[" .. HUB_NAME .. "] Failed to load: " .. tostring(err)) end
+end
+
+-- Auto-load if a key was saved before
+if isfile and isfile(SAVE_FILE) then
+	local saved = readfile(SAVE_FILE)
+	if saved and #saved > 0 then
+		runHub(saved)
+		return
+	end
+end
+
+-- ===== UI =====
+local parent = (gethui and gethui()) or game:GetService("CoreGui")
+local gui = Instance.new("ScreenGui")
+gui.Name = HUB_NAME .. "_KeySystem"
+gui.ResetOnSpawn = false
+gui.Parent = parent
+
+local frame = Instance.new("Frame")
+frame.Size = UDim2.fromOffset(320, 170)
+frame.Position = UDim2.new(0.5, -160, 0.5, -85)
+frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
+frame.BorderSizePixel = 0
+frame.Parent = gui
+Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+local stroke = Instance.new("UIStroke", frame)
+stroke.Color = Color3.fromRGB(170, 40, 40)
+stroke.Thickness = 1.5
+
+local title = Instance.new("TextLabel")
+title.Size = UDim2.new(1, 0, 0, 36)
+title.BackgroundTransparency = 1
+title.Text = HUB_NAME .. " | Key System"
+title.Font = Enum.Font.GothamBold
+title.TextSize = 16
+title.TextColor3 = Color3.fromRGB(230, 230, 230)
+title.Parent = frame
+
+local box = Instance.new("TextBox")
+box.Size = UDim2.new(1, -30, 0, 34)
+box.Position = UDim2.fromOffset(15, 44)
+box.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
+box.BorderSizePixel = 0
+box.PlaceholderText = "Paste your key here..."
+box.Text = ""
+box.ClearTextOnFocus = false
+box.Font = Enum.Font.Gotham
+box.TextSize = 14
+box.TextColor3 = Color3.fromRGB(240, 240, 240)
+box.Parent = frame
+Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+
+local function makeButton(text, xOffset, color)
+	local b = Instance.new("TextButton")
+	b.Size = UDim2.new(0.5, -22, 0, 32)
+	b.Position = UDim2.new(xOffset, xOffset == 0 and 15 or 7, 0, 88)
+	b.BackgroundColor3 = color
+	b.BorderSizePixel = 0
+	b.Text = text
+	b.Font = Enum.Font.GothamBold
+	b.TextSize = 14
+	b.TextColor3 = Color3.new(1, 1, 1)
+	b.AutoButtonColor = true
+	b.Parent = frame
+	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	return b
+end
+
+local submit = makeButton("Submit", 0, Color3.fromRGB(170, 40, 40))
+local getKey = makeButton("Get Key", 0.5, Color3.fromRGB(45, 45, 55))
+
+local status = Instance.new("TextLabel")
+status.Size = UDim2.new(1, -30, 0, 30)
+status.Position = UDim2.fromOffset(15, 130)
+status.BackgroundTransparency = 1
+status.Text = ""
+status.Font = Enum.Font.Gotham
+status.TextSize = 13
+status.TextColor3 = Color3.fromRGB(200, 200, 200)
+status.Parent = frame
+
+-- Dragging
+do
+	local dragging, startPos, startInput
+	frame.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 then
+			dragging, startInput, startPos = true, input.Position, frame.Position
+			input.Changed:Connect(function()
+				if input.UserInputState == Enum.UserInputState.End then dragging = false end
+			end)
+		end
+	end)
+	UIS.InputChanged:Connect(function(input)
+		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+			local d = input.Position - startInput
+			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+		end
+	end)
+end
+
+getKey.MouseButton1Click:Connect(function()
+	if setclipboard then
+		setclipboard(GET_KEY_URL)
+		status.TextColor3 = Color3.fromRGB(200, 200, 200)
+		status.Text = "Discord link copied! Join to get a key."
+	else
+		status.Text = GET_KEY_URL
+	end
+end)
+
+submit.MouseButton1Click:Connect(function()
+	local key = box.Text:gsub("%s+", "")
+	if #key == 0 then
+		status.TextColor3 = Color3.fromRGB(255, 90, 90)
+		status.Text = "Please enter a key."
+		return
+	end
+	if writefile then pcall(writefile, SAVE_FILE, key) end
+	status.TextColor3 = Color3.fromRGB(90, 255, 120)
+	status.Text = "Loading..."
+	task.wait(0.3)
+	gui:Destroy()
+	runHub(key)
+end)
