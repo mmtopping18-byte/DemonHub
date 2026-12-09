@@ -136,8 +136,8 @@ holderScale.Parent = holder
 
 -- Smooth animated glow: many thin, very faint layers stacked so the light
 -- fades out evenly from the border (no visible steps).
-local GLOW_LAYERS = 16
-local GLOW_SIZE = 30 -- how far the glow reaches, in pixels
+local GLOW_LAYERS = 12
+local GLOW_SIZE = 14 -- how far the glow reaches, in pixels
 local spinners = {}
 local glowLayers = {}
 for i = 1, GLOW_LAYERS do
@@ -174,7 +174,7 @@ bgGrad.Parent = card
 
 -- Animated gradient border
 local stroke = Instance.new("UIStroke")
-stroke.Thickness = 2
+stroke.Thickness = 1.5
 stroke.Color = Color3.new(1, 1, 1)
 stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 stroke.Parent = card
@@ -191,7 +191,7 @@ shine.ZIndex = 3
 shine.Parent = holder
 corner(shine, 14)
 local shineStroke = Instance.new("UIStroke")
-shineStroke.Thickness = 2.5
+shineStroke.Thickness = 1.5
 shineStroke.Color = Color3.new(1, 1, 1)
 shineStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
 shineStroke.Parent = shine
@@ -475,7 +475,7 @@ do
 		-- Streaks race the opposite way, faster
 		shineGrad.Rotation = (-t * 140) % 360
 		-- Glow gently "breathes"
-		local alpha = 0.05 * (1 + 0.35 * math.sin(t * 2.2)) * intro
+		local alpha = 0.055 * (1 + 0.35 * math.sin(t * 2.2)) * intro
 		for _, g in ipairs(glowLayers) do g.BackgroundTransparency = 1 - alpha end
 		bgGrad.Rotation = 90 + math.sin(t * 0.7) * 30
 		titleGrad.Offset = Vector2.new(((t * 0.45) % 2) - 1, 0)
