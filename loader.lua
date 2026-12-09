@@ -3,10 +3,26 @@ local LOADER_URL  = "https://cdn.luaprotect.dev/u/1e1cc5/lAuMLb6Dzu88p4Bj"
 local GET_KEY_URL = "https://discord.gg/jZJEsQfuhs"
 local HUB_NAME    = "Demonic Hub"
 local SAVE_FILE   = "DemonicHub_Key.txt"
+
+local THEME = {
+	Bg1     = Color3.fromRGB(22, 10, 16),   -- card top
+	Bg2     = Color3.fromRGB(8, 6, 12),     -- card bottom
+	Accent1 = Color3.fromRGB(255, 40, 70),  -- demon red
+	Accent2 = Color3.fromRGB(150, 40, 255), -- purple
+	Accent3 = Color3.fromRGB(255, 140, 40), -- ember orange
+	Text    = Color3.fromRGB(245, 238, 245),
+	SubText = Color3.fromRGB(150, 138, 155),
+	Field   = Color3.fromRGB(26, 18, 28),
+	Line    = Color3.fromRGB(62, 44, 66),
+	Error   = Color3.fromRGB(255, 90, 90),
+	Success = Color3.fromRGB(90, 255, 140),
+}
 -- ==================
 
 local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
+local TweenService = game:GetService("TweenService")
+local RunService = game:GetService("RunService")
 
 -- Opens the Discord invite in the player's Discord app (they still click "Join").
 -- Returns true if Discord picked it up.
@@ -60,122 +76,430 @@ if isfile and isfile(SAVE_FILE) then
 	end
 end
 
--- ===== UI =====
+-- ================= UI =================
+local function tween(obj, time, props, style, dir)
+	local t = TweenService:Create(obj, TweenInfo.new(time, style or Enum.EasingStyle.Quint, dir or Enum.EasingDirection.Out), props)
+	t:Play()
+	return t
+end
+
+local function corner(obj, r)
+	local c = Instance.new("UICorner")
+	c.CornerRadius = UDim.new(0, r)
+	c.Parent = obj
+	return c
+end
+
+local function accentSequence()
+	return ColorSequence.new({
+		ColorSequenceKeypoint.new(0, THEME.Accent1),
+		ColorSequenceKeypoint.new(0.35, THEME.Accent2),
+		ColorSequenceKeypoint.new(0.7, THEME.Accent3),
+		ColorSequenceKeypoint.new(1, THEME.Accent1),
+	})
+end
+
 local parent = (gethui and gethui()) or game:GetService("CoreGui")
+local old = parent:FindFirstChild(HUB_NAME .. "_KeySystem")
+if old then old:Destroy() end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = HUB_NAME .. "_KeySystem"
 gui.ResetOnSpawn = false
+gui.IgnoreGuiInset = true
+gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
+gui.DisplayOrder = 999
 gui.Parent = parent
 
-local frame = Instance.new("Frame")
-frame.Size = UDim2.fromOffset(320, 170)
-frame.Position = UDim2.new(0.5, -160, 0.5, -85)
-frame.BackgroundColor3 = Color3.fromRGB(20, 20, 24)
-frame.BorderSizePixel = 0
-frame.Parent = gui
-Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
-local stroke = Instance.new("UIStroke", frame)
-stroke.Color = Color3.fromRGB(170, 40, 40)
-stroke.Thickness = 1.5
+local alive = true
+local connections = {}
+local function bind(c) table.insert(connections, c) return c end
 
-local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1, 0, 0, 36)
-title.BackgroundTransparency = 1
-title.Text = HUB_NAME .. " | Key System"
-title.Font = Enum.Font.GothamBold
-title.TextSize = 16
-title.TextColor3 = Color3.fromRGB(230, 230, 230)
-title.Parent = frame
+-- Dark backdrop behind the box
+local dim = Instance.new("Frame")
+dim.Size = UDim2.fromScale(1, 1)
+dim.BackgroundColor3 = Color3.new(0, 0, 0)
+dim.BackgroundTransparency = 1
+dim.BorderSizePixel = 0
+dim.Parent = gui
+
+-- Holder (dragged + scaled) -> glow layers + card
+local holder = Instance.new("Frame")
+holder.AnchorPoint = Vector2.new(0.5, 0.5)
+holder.Position = UDim2.fromScale(0.5, 0.5)
+holder.Size = UDim2.fromOffset(370, 226)
+holder.BackgroundTransparency = 1
+holder.Parent = gui
+local holderScale = Instance.new("UIScale")
+holderScale.Scale = 0.6
+holderScale.Parent = holder
+
+-- Soft animated glow (3 layers, bigger = fainter)
+local spinners = {}
+for i, layer in ipairs({ { 6, 0.72 }, { 14, 0.85 }, { 24, 0.93 } }) do
+	local pad, transp = layer[1], layer[2]
+	local g = Instance.new("Frame")
+	g.Size = UDim2.new(1, pad * 2, 1, pad * 2)
+	g.Position = UDim2.fromOffset(-pad, -pad)
+	g.BackgroundColor3 = Color3.new(1, 1, 1)
+	g.BackgroundTransparency = 1
+	g.BorderSizePixel = 0
+	g.ZIndex = 1
+	g.Parent = holder
+	corner(g, 14 + pad)
+	local grad = Instance.new("UIGradient")
+	grad.Color = accentSequence()
+	grad.Parent = g
+	table.insert(spinners, grad)
+	tween(g, 0.6, { BackgroundTransparency = transp })
+end
+
+-- Card
+local card = Instance.new("Frame")
+card.Size = UDim2.fromScale(1, 1)
+card.BackgroundColor3 = Color3.new(1, 1, 1)
+card.BorderSizePixel = 0
+card.ZIndex = 2
+card.ClipsDescendants = true
+card.Parent = holder
+corner(card, 14)
+local bgGrad = Instance.new("UIGradient")
+bgGrad.Color = ColorSequence.new(THEME.Bg1, THEME.Bg2)
+bgGrad.Rotation = 90
+bgGrad.Parent = card
+
+-- Animated gradient border
+local stroke = Instance.new("UIStroke")
+stroke.Thickness = 2
+stroke.Color = Color3.new(1, 1, 1)
+stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+stroke.Parent = card
+local strokeGrad = Instance.new("UIGradient")
+strokeGrad.Color = accentSequence()
+strokeGrad.Parent = stroke
+table.insert(spinners, strokeGrad)
+
+-- Rising embers layer
+local embers = Instance.new("Frame")
+embers.Size = UDim2.fromScale(1, 1)
+embers.BackgroundTransparency = 1
+embers.ZIndex = 2
+embers.Parent = card
+
+-- Faint diagonal light sweep across the card
+local sweep = Instance.new("Frame")
+sweep.Size = UDim2.new(0, 70, 2, 0)
+sweep.Position = UDim2.new(-0.4, 0, -0.5, 0)
+sweep.Rotation = 20
+sweep.BackgroundColor3 = Color3.new(1, 1, 1)
+sweep.BorderSizePixel = 0
+sweep.ZIndex = 2
+sweep.Parent = card
+local sweepGrad = Instance.new("UIGradient")
+sweepGrad.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 1),
+	NumberSequenceKeypoint.new(0.5, 0.94),
+	NumberSequenceKeypoint.new(1, 1),
+})
+sweepGrad.Parent = sweep
+
+local function label(props)
+	local l = Instance.new("TextLabel")
+	l.BackgroundTransparency = 1
+	l.ZIndex = 3
+	l.Font = Enum.Font.Gotham
+	l.TextColor3 = THEME.Text
+	for k, v in pairs(props) do l[k] = v end
+	l.Parent = props.Parent or card
+	return l
+end
+
+-- Title with moving gradient
+local title = label({
+	Size = UDim2.new(1, -60, 0, 30),
+	Position = UDim2.fromOffset(20, 16),
+	Text = string.upper(HUB_NAME),
+	Font = Enum.Font.GothamBlack,
+	TextSize = 24,
+	TextXAlignment = Enum.TextXAlignment.Left,
+	TextColor3 = Color3.new(1, 1, 1),
+})
+local titleGrad = Instance.new("UIGradient")
+titleGrad.Color = ColorSequence.new({
+	ColorSequenceKeypoint.new(0, THEME.Accent1),
+	ColorSequenceKeypoint.new(0.5, THEME.Accent3),
+	ColorSequenceKeypoint.new(1, THEME.Accent1),
+})
+titleGrad.Parent = title
+
+label({
+	Size = UDim2.new(1, -40, 0, 16),
+	Position = UDim2.fromOffset(20, 46),
+	Text = "KEY SYSTEM  •  Enter your key to continue",
+	TextSize = 12,
+	TextColor3 = THEME.SubText,
+	TextXAlignment = Enum.TextXAlignment.Left,
+})
+
+-- Divider that fades out at the edges
+local divider = Instance.new("Frame")
+divider.Size = UDim2.new(1, -40, 0, 1)
+divider.Position = UDim2.fromOffset(20, 72)
+divider.BackgroundColor3 = THEME.Accent1
+divider.BorderSizePixel = 0
+divider.ZIndex = 3
+divider.Parent = card
+local divGrad = Instance.new("UIGradient")
+divGrad.Transparency = NumberSequence.new({
+	NumberSequenceKeypoint.new(0, 1),
+	NumberSequenceKeypoint.new(0.5, 0.2),
+	NumberSequenceKeypoint.new(1, 1),
+})
+divGrad.Parent = divider
+
+-- Close button
+local close = Instance.new("TextButton")
+close.Size = UDim2.fromOffset(28, 28)
+close.Position = UDim2.new(1, -40, 0, 14)
+close.BackgroundColor3 = THEME.Field
+close.BackgroundTransparency = 0.3
+close.Text = "×"
+close.Font = Enum.Font.GothamBold
+close.TextSize = 20
+close.TextColor3 = THEME.SubText
+close.AutoButtonColor = false
+close.ZIndex = 3
+close.Parent = card
+corner(close, 8)
+
+-- Key input field
+local field = Instance.new("Frame")
+field.Size = UDim2.new(1, -40, 0, 42)
+field.Position = UDim2.fromOffset(20, 86)
+field.BackgroundColor3 = THEME.Field
+field.BorderSizePixel = 0
+field.ZIndex = 3
+field.Parent = card
+corner(field, 9)
+local fieldStroke = Instance.new("UIStroke")
+fieldStroke.Color = THEME.Line
+fieldStroke.Thickness = 1.2
+fieldStroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+fieldStroke.Parent = field
+
+label({
+	Parent = field,
+	Size = UDim2.fromOffset(38, 42),
+	Text = "🔑",
+	TextSize = 16,
+	ZIndex = 4,
+})
 
 local box = Instance.new("TextBox")
-box.Size = UDim2.new(1, -30, 0, 34)
-box.Position = UDim2.fromOffset(15, 44)
-box.BackgroundColor3 = Color3.fromRGB(32, 32, 38)
-box.BorderSizePixel = 0
+box.Size = UDim2.new(1, -48, 1, 0)
+box.Position = UDim2.fromOffset(38, 0)
+box.BackgroundTransparency = 1
 box.PlaceholderText = "Paste your key here..."
+box.PlaceholderColor3 = THEME.SubText
 box.Text = ""
 box.ClearTextOnFocus = false
-box.Font = Enum.Font.Gotham
+box.Font = Enum.Font.GothamMedium
 box.TextSize = 14
-box.TextColor3 = Color3.fromRGB(240, 240, 240)
-box.Parent = frame
-Instance.new("UICorner", box).CornerRadius = UDim.new(0, 6)
+box.TextColor3 = THEME.Text
+box.TextXAlignment = Enum.TextXAlignment.Left
+box.ClipsDescendants = true
+box.ZIndex = 4
+box.Parent = field
 
-local function makeButton(text, xOffset, color)
+-- Buttons
+local function makeButton(text, xScale, xOffset, primary)
 	local b = Instance.new("TextButton")
-	b.Size = UDim2.new(0.5, -22, 0, 32)
-	b.Position = UDim2.new(xOffset, xOffset == 0 and 15 or 7, 0, 88)
-	b.BackgroundColor3 = color
+	b.Size = UDim2.new(0.5, -25, 0, 38)
+	b.Position = UDim2.new(xScale, xOffset, 0, 140)
+	b.BackgroundColor3 = primary and Color3.new(1, 1, 1) or THEME.Field
 	b.BorderSizePixel = 0
 	b.Text = text
 	b.Font = Enum.Font.GothamBold
 	b.TextSize = 14
-	b.TextColor3 = Color3.new(1, 1, 1)
-	b.AutoButtonColor = true
-	b.Parent = frame
-	Instance.new("UICorner", b).CornerRadius = UDim.new(0, 6)
+	b.TextColor3 = THEME.Text
+	b.AutoButtonColor = false
+	b.ZIndex = 3
+	b.Parent = card
+	corner(b, 9)
+	local s = Instance.new("UIScale")
+	s.Parent = b
+	local st = Instance.new("UIStroke")
+	st.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+	st.Thickness = 1.2
+	st.Color = primary and THEME.Accent3 or THEME.Line
+	st.Transparency = primary and 0.5 or 0
+	st.Parent = b
+	if primary then
+		local g = Instance.new("UIGradient")
+		g.Color = ColorSequence.new(THEME.Accent1, Color3.fromRGB(150, 15, 55))
+		g.Rotation = 90
+		g.Parent = b
+	end
+	bind(b.MouseEnter:Connect(function()
+		tween(s, 0.2, { Scale = 1.04 })
+		tween(st, 0.2, { Color = primary and THEME.Accent3 or THEME.Accent2, Transparency = 0 })
+	end))
+	bind(b.MouseLeave:Connect(function()
+		tween(s, 0.2, { Scale = 1 })
+		tween(st, 0.2, { Color = primary and THEME.Accent3 or THEME.Line, Transparency = primary and 0.5 or 0 })
+	end))
+	bind(b.MouseButton1Down:Connect(function() tween(s, 0.08, { Scale = 0.96 }) end))
+	bind(b.MouseButton1Up:Connect(function() tween(s, 0.15, { Scale = 1.04 }) end))
 	return b
 end
 
-local submit = makeButton("Submit", 0, Color3.fromRGB(170, 40, 40))
-local getKey = makeButton("Get Key", 0.5, Color3.fromRGB(45, 45, 55))
+local submit = makeButton("Submit Key", 0, 20, true)
+local getKey = makeButton("Get Key", 0.5, 5, false)
 
-local status = Instance.new("TextLabel")
-status.Size = UDim2.new(1, -30, 0, 30)
-status.Position = UDim2.fromOffset(15, 130)
-status.BackgroundTransparency = 1
-status.Text = startMessage
-status.Font = Enum.Font.Gotham
-status.TextSize = 13
-status.TextColor3 = startMessage ~= "" and Color3.fromRGB(255, 90, 90) or Color3.fromRGB(200, 200, 200)
-status.TextWrapped = true
-status.Parent = frame
+-- Status line
+local status = label({
+	Size = UDim2.new(1, -40, 0, 30),
+	Position = UDim2.fromOffset(20, 186),
+	Text = startMessage,
+	TextSize = 13,
+	TextWrapped = true,
+	TextColor3 = startMessage ~= "" and THEME.Error or THEME.SubText,
+})
+
+local function setStatus(text, color)
+	status.Text = text
+	status.TextColor3 = color or THEME.SubText
+	status.TextTransparency = 1
+	tween(status, 0.25, { TextTransparency = 0 })
+end
+
+local function shake()
+	local base = holder.Position
+	for i = 1, 7 do
+		holder.Position = base + UDim2.fromOffset((i % 2 == 0 and 1 or -1) * (9 - i), 0)
+		task.wait(0.03)
+	end
+	holder.Position = base
+end
+
+local function closeUI()
+	if not alive then return end
+	alive = false
+	tween(holderScale, 0.25, { Scale = 0 }, Enum.EasingStyle.Back, Enum.EasingDirection.In)
+	tween(dim, 0.25, { BackgroundTransparency = 1 })
+	task.wait(0.27)
+	for _, c in ipairs(connections) do c:Disconnect() end
+	gui:Destroy()
+end
+
+-- Field focus glow
+bind(box.Focused:Connect(function()
+	tween(fieldStroke, 0.2, { Color = THEME.Accent1, Thickness = 1.6 })
+end))
+bind(box.FocusLost:Connect(function()
+	tween(fieldStroke, 0.2, { Color = THEME.Line, Thickness = 1.2 })
+end))
+
+-- Close button hover
+bind(close.MouseEnter:Connect(function() tween(close, 0.15, { TextColor3 = THEME.Error }) end))
+bind(close.MouseLeave:Connect(function() tween(close, 0.15, { TextColor3 = THEME.SubText }) end))
+bind(close.MouseButton1Click:Connect(closeUI))
 
 -- Dragging
 do
 	local dragging, startPos, startInput
-	frame.InputBegan:Connect(function(input)
-		if input.UserInputType == Enum.UserInputType.MouseButton1 then
-			dragging, startInput, startPos = true, input.Position, frame.Position
+	bind(card.InputBegan:Connect(function(input)
+		if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+			dragging, startInput, startPos = true, input.Position, holder.Position
 			input.Changed:Connect(function()
 				if input.UserInputState == Enum.UserInputState.End then dragging = false end
 			end)
 		end
-	end)
-	UIS.InputChanged:Connect(function(input)
-		if dragging and input.UserInputType == Enum.UserInputType.MouseMovement then
+	end))
+	bind(UIS.InputChanged:Connect(function(input)
+		if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
 			local d = input.Position - startInput
-			frame.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
+			holder.Position = UDim2.new(startPos.X.Scale, startPos.X.Offset + d.X, startPos.Y.Scale, startPos.Y.Offset + d.Y)
 		end
-	end)
+	end))
 end
 
-getKey.MouseButton1Click:Connect(function()
-	status.TextColor3 = Color3.fromRGB(200, 200, 200)
-	status.Text = "Opening Discord..."
-	task.spawn(function()
-		if openDiscordInvite() then
-			status.Text = "Check Discord and click Join!"
-		elseif setclipboard then
-			setclipboard(GET_KEY_URL)
-			status.Text = "Discord link copied! Join to get a key."
-		else
-			status.Text = GET_KEY_URL
-		end
-	end)
+-- Animation loop: spinning border/glow, breathing background, moving title shine, light sweep
+do
+	local t = 0
+	bind(RunService.RenderStepped:Connect(function(dt)
+		t += dt
+		local rot = (t * 80) % 360
+		for _, g in ipairs(spinners) do g.Rotation = rot end
+		bgGrad.Rotation = 90 + math.sin(t * 0.7) * 30
+		titleGrad.Offset = Vector2.new(((t * 0.45) % 2) - 1, 0)
+		local sweepX = ((t * 0.25) % 1.6) - 0.4
+		sweep.Position = UDim2.new(sweepX, 0, -0.5, 0)
+	end))
+end
+
+-- Embers drifting up
+task.spawn(function()
+	while alive do
+		local size = math.random(2, 5)
+		local p = Instance.new("Frame")
+		p.Size = UDim2.fromOffset(size, size)
+		p.Position = UDim2.new(math.random(), 0, 1, 4)
+		p.BackgroundColor3 = (math.random() < 0.6) and THEME.Accent1 or THEME.Accent3
+		p.BackgroundTransparency = 0.15
+		p.BorderSizePixel = 0
+		p.ZIndex = 2
+		corner(p, size)
+		p.Parent = embers
+		local dur = math.random(25, 45) / 10
+		tween(p, dur, {
+			Position = UDim2.new(p.Position.X.Scale + (math.random() - 0.5) * 0.2, 0, -0.05, 0),
+			BackgroundTransparency = 1,
+		}, Enum.EasingStyle.Sine)
+		task.delay(dur, function() p:Destroy() end)
+		task.wait(0.12)
+	end
 end)
 
-submit.MouseButton1Click:Connect(function()
+-- Open animation
+tween(dim, 0.4, { BackgroundTransparency = 0.45 })
+tween(holderScale, 0.5, { Scale = 1 }, Enum.EasingStyle.Back)
+
+-- Actions
+local busy = false
+
+bind(getKey.MouseButton1Click:Connect(function()
+	setStatus("Opening Discord...")
+	task.spawn(function()
+		if openDiscordInvite() then
+			setStatus("Check Discord and click Join!", THEME.Accent3)
+		elseif setclipboard then
+			setclipboard(GET_KEY_URL)
+			setStatus("Discord link copied! Join to get a key.", THEME.Accent3)
+		else
+			setStatus(GET_KEY_URL, THEME.Accent3)
+		end
+	end)
+end))
+
+local function doSubmit()
+	if busy then return end
 	local key = box.Text:gsub("%s+", "")
 	if #key == 0 then
-		status.TextColor3 = Color3.fromRGB(255, 90, 90)
-		status.Text = "Please enter a key."
+		setStatus("Please enter a key.", THEME.Error)
+		tween(fieldStroke, 0.15, { Color = THEME.Error })
+		task.spawn(shake)
 		return
 	end
+	busy = true
 	-- Not saved here: the protected script saves it only if it's a lifetime key.
-	status.TextColor3 = Color3.fromRGB(90, 255, 120)
-	status.Text = "Loading..."
-	task.wait(0.3)
-	gui:Destroy()
+	setStatus("Checking key...", THEME.Success)
+	task.wait(0.35)
+	closeUI()
 	runHub(key)
-end)
+end
+
+bind(submit.MouseButton1Click:Connect(doSubmit))
+bind(box.FocusLost:Connect(function(enterPressed)
+	if enterPressed then doSubmit() end
+end))
