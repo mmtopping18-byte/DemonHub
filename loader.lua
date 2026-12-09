@@ -6,6 +6,31 @@ local SAVE_FILE   = "DemonicHub_Key.txt"
 -- ==================
 
 local UIS = game:GetService("UserInputService")
+local HttpService = game:GetService("HttpService")
+
+-- Opens the Discord invite in the player's Discord app (they still click "Join").
+-- Returns true if Discord picked it up.
+local function openDiscordInvite()
+	local req = request or http_request or (syn and syn.request) or (http and http.request)
+	if not req then return false end
+	local code = GET_KEY_URL:match("discord%.gg/([%w%-]+)") or GET_KEY_URL:match("invite/([%w%-]+)")
+	if not code then return false end
+	local body = HttpService:JSONEncode({
+		cmd = "INVITE_BROWSER",
+		nonce = HttpService:GenerateGUID(false),
+		args = { code = code },
+	})
+	for port = 6463, 6472 do
+		local ok, res = pcall(req, {
+			Url = "http://127.0.0.1:" .. port .. "/rpc?v=1",
+			Method = "POST",
+			Headers = { ["Content-Type"] = "application/json", ["Origin"] = "https://discord.com" },
+			Body = body,
+		})
+		if ok and res and res.StatusCode == 200 then return true end
+	end
+	return false
+end
 
 local function runHub(key)
 	getgenv().script_key = key
@@ -114,13 +139,18 @@ do
 end
 
 getKey.MouseButton1Click:Connect(function()
-	if setclipboard then
-		setclipboard(GET_KEY_URL)
-		status.TextColor3 = Color3.fromRGB(200, 200, 200)
-		status.Text = "Discord link copied! Join to get a key."
-	else
-		status.Text = GET_KEY_URL
-	end
+	status.TextColor3 = Color3.fromRGB(200, 200, 200)
+	status.Text = "Opening Discord..."
+	task.spawn(function()
+		if openDiscordInvite() then
+			status.Text = "Check Discord and click Join!"
+		elseif setclipboard then
+			setclipboard(GET_KEY_URL)
+			status.Text = "Discord link copied! Join to get a key."
+		else
+			status.Text = GET_KEY_URL
+		end
+	end)
 end)
 
 submit.MouseButton1Click:Connect(function()
