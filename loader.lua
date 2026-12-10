@@ -178,23 +178,12 @@ local function tryKey(key, openRightAway)
 	return false, reason or "Key Invalid", reason == nil or keyProblem
 end
 
--- Auto-load ONLY if a lifetime key was saved.
--- (Your protected script saves the key itself, and only when LuaProtect says it's lifetime.)
 local startMessage = ""
-if isfile and isfile(SAVE_FILE) then
-	local saved = readfile(SAVE_FILE)
-	if saved and #saved > 0 then
-		local ok, why, keyProblem = tryKey(saved, true) -- no key box to wait for
-		if ok then return end
-		if keyProblem then
-			-- Saved key no longer works (revoked/deleted): forget it and ask for a new one.
-			pcall(delfile, SAVE_FILE)
-			startMessage = "Your saved key stopped working. Enter a new key."
-		else
-			startMessage = why
-		end
-	end
-end
+-- Keys are never remembered: every player types their key each time.
+-- (Older versions saved lifetime keys here; delete any such file.)
+pcall(function()
+	if isfile and isfile(SAVE_FILE) then delfile(SAVE_FILE) end
+end)
 
 -- ================= UI =================
 local function tween(obj, time, props, style, dir)
