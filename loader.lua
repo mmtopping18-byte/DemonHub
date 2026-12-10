@@ -125,9 +125,9 @@ local function tryKey(key, openRightAway)
 		local dt = task.wait(0.1)
 		waited += dt
 		if finished then sinceFinished += dt end
-		if waited > 30 then break end
+		if waited > 60 then break end
 		-- LuaProtect has finished and the script never started its check: refused
-		if sinceFinished > 8 and not env.DemonicHub_Checking then break end
+		if sinceFinished > 25 and not env.DemonicHub_Checking then break end
 	end
 	conn:Disconnect()
 	if env.DemonicHub_KeyOK then
