@@ -23,6 +23,7 @@ local UIS = game:GetService("UserInputService")
 local HttpService = game:GetService("HttpService")
 local TweenService = game:GetService("TweenService")
 local RunService = game:GetService("RunService")
+local LogService = game:GetService("LogService")
 
 -- Opens the Discord invite in the player's Discord app (they still click "Join").
 -- Returns true if Discord picked it up.
@@ -70,25 +71,93 @@ local function runHub(key)
 	if not ok then warn("[" .. HUB_NAME .. "] Failed to load: " .. tostring(err)) end
 end
 
+-- LuaProtect prints why it refused a run ("[LuaProtect] ..."). These turn that
+-- message into the text shown on the key box. keyProblem = the key itself is bad.
+local ALREADY_LOADED = "Already loaded in this server. Rejoin the game to load it again."
+local LP_REASONS = {
+	{ "already executed",          ALREADY_LOADED, false },
+	{ "newer executor run",        ALREADY_LOADED, false },
+	{ "key has expired",           "Key Expired", true },
+	{ "revoked",                   "Key Revoked", true },
+	{ "key was paused",            "Key Paused (used on too many accounts)", true },
+	{ "locked to another device",  "Key is locked to another device", true },
+	{ "not valid for this script", "Key Invalid", true },
+	{ "invalid key",               "Key Invalid", true },
+	{ "does not exist",            "Key Invalid", true },
+	{ "no key set",                "Key Invalid", true },
+	{ "too many key attempts",     "Too many tries. Wait a few minutes.", false },
+	{ "under maintenance",         "Script is under maintenance", false },
+	{ "banned",                    "You are banned from this script", false },
+	{ "could not connect",         "Couldn't reach the key server. Try again.", false },
+	{ "no response",               "Couldn't reach the key server. Try again.", false },
+	{ "could not be reached",      "Couldn't reach the key server. Try again.", false },
+	{ "missing features",          "Your executor isn't supported", false },
+}
+local function lpReason(msg)
+	local m = string.lower(tostring(msg))
+	if not m:find("luaprotect", 1, true) then return nil end
+	for _, r in ipairs(LP_REASONS) do
+		if m:find(r[1], 1, true) then return r[2], r[3] end
+	end
+	return nil
+end
+
+-- Runs the protected script with this key and waits for the answer.
+-- Returns true, or false + the text to show + whether the key itself is bad.
+-- (The script sets DemonicHub_KeyOK for a real key and DemonicHub_KeyInvalid for a
+-- made-up one. If LuaProtect refuses the key, the script never starts, so we read
+-- LuaProtect's message instead, or give up after a while.)
+local function tryKey(key, openRightAway)
+	resetFlags()
+	local env = getgenv()
+	if openRightAway then env.DemonicHub_Go = true end
+	local reason, keyProblem
+	local conn = LogService.MessageOut:Connect(function(msg)
+		if not reason then reason, keyProblem = lpReason(msg) end
+	end)
+	local finished = false
+	task.spawn(function()
+		runHub(key)
+		finished = true
+	end)
+	local waited, sinceFinished = 0, 0
+	while not env.DemonicHub_KeyOK and not env.DemonicHub_KeyInvalid and not reason do
+		local dt = task.wait(0.1)
+		waited += dt
+		if finished then sinceFinished += dt end
+		if waited > 30 then break end
+		-- LuaProtect has finished and the script never started its check: refused
+		if sinceFinished > 8 and not env.DemonicHub_Checking then break end
+	end
+	conn:Disconnect()
+	if env.DemonicHub_KeyOK then
+		env.DemonicHub_Ran = true -- loaded once in this server
+		return true
+	end
+	if env.DemonicHub_KeyInvalid then
+		return false, "Key Invalid", true
+	end
+	if not reason and env.DemonicHub_Ran then
+		return false, ALREADY_LOADED, false
+	end
+	return false, reason or "Key Invalid", reason == nil or keyProblem
+end
+
 -- Auto-load ONLY if a lifetime key was saved.
 -- (Your protected script saves the key itself, and only when LuaProtect says it's lifetime.)
 local startMessage = ""
 if isfile and isfile(SAVE_FILE) then
 	local saved = readfile(SAVE_FILE)
 	if saved and #saved > 0 then
-		resetFlags()
-		getgenv().DemonicHub_Go = true -- no key box to wait for
-		task.spawn(runHub, saved)
-		-- The protected script sets DemonicHub_KeyOK once it has checked the key is real
-		-- (or DemonicHub_KeyInvalid if it isn't).
-		local waited = 0
-		while not getgenv().DemonicHub_KeyOK and not getgenv().DemonicHub_KeyInvalid and waited < 20 do
-			waited += task.wait(0.25)
+		local ok, why, keyProblem = tryKey(saved, true) -- no key box to wait for
+		if ok then return end
+		if keyProblem then
+			-- Saved key no longer works (revoked/deleted): forget it and ask for a new one.
+			pcall(delfile, SAVE_FILE)
+			startMessage = "Your saved key stopped working. Enter a new key."
+		else
+			startMessage = why
 		end
-		if getgenv().DemonicHub_KeyOK then return end
-		-- Saved key no longer works (revoked/deleted): forget it and ask for a new one.
-		pcall(delfile, SAVE_FILE)
-		startMessage = "Your saved key stopped working. Enter a new key."
 	end
 end
 
@@ -558,40 +627,24 @@ local function doSubmit()
 	setStatus("Checking Key...", THEME.SubText)
 	tween(fieldStroke, 0.15, { Color = THEME.Accent2 })
 
-	-- Run the protected script and wait for it to say whether the key is real.
-	-- (It sets DemonicHub_KeyOK for a real key and DemonicHub_KeyInvalid for a
-	-- fake one. If LuaProtect itself refuses the key, the script never runs
-	-- and neither is set, so that counts as invalid too.)
-	resetFlags()
-	local finished = false
-	task.spawn(function()
-		runHub(key)
-		finished = true
-	end)
 	local env = getgenv()
-	local waited, sinceFinished = 0, 0
-	while alive and not env.DemonicHub_KeyOK and not env.DemonicHub_KeyInvalid do
-		local dt = task.wait(0.1)
-		waited += dt
-		if finished then sinceFinished += dt end
-		if waited > 30 then break end
-		-- LuaProtect has finished and the script never started its check: refused
-		if sinceFinished > 4 and not env.DemonicHub_Checking then break end
-	end
+	local ok, why = tryKey(key, false)
 
-	if env.DemonicHub_KeyOK then
-		setStatus("Key Accepted", THEME.Success)
-		tween(fieldStroke, 0.15, { Color = THEME.Success })
-		task.wait(0.8)
-		setStatus("Executing Script...", THEME.Accent3)
-		task.wait(0.9)
-		closeUI()
+	if ok then
+		if alive then
+			setStatus("Key Accepted", THEME.Success)
+			tween(fieldStroke, 0.15, { Color = THEME.Success })
+			task.wait(0.8)
+			setStatus("Executing Script...", THEME.Accent3)
+			task.wait(0.9)
+			closeUI()
+		end
 		env.DemonicHub_Go = true -- the script opens its window now
 	else
 		env.DemonicHub_Go = true -- nothing left to wait for
 		if alive then
 			busy = false
-			setStatus("Key Invalid", THEME.Error)
+			setStatus(why, THEME.Error)
 			tween(fieldStroke, 0.15, { Color = THEME.Error })
 			task.spawn(shake)
 		end
@@ -602,3 +655,4 @@ bind(submit.MouseButton1Click:Connect(doSubmit))
 bind(box.FocusLost:Connect(function(enterPressed)
 	if enterPressed then doSubmit() end
 end))
+-- ===== CONFIG =====
