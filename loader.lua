@@ -63,10 +63,12 @@ if isfile and isfile(SAVE_FILE) then
 	local saved = readfile(SAVE_FILE)
 	if saved and #saved > 0 then
 		getgenv().DemonicHub_KeyOK = nil
+		getgenv().DemonicHub_KeyInvalid = nil
 		task.spawn(runHub, saved)
-		-- The protected script sets DemonicHub_KeyOK as soon as LuaProtect accepts the key.
+		-- The protected script sets DemonicHub_KeyOK once it has checked the key is real
+		-- (or DemonicHub_KeyInvalid if it isn't).
 		local waited = 0
-		while not getgenv().DemonicHub_KeyOK and waited < 20 do
+		while not getgenv().DemonicHub_KeyOK and not getgenv().DemonicHub_KeyInvalid and waited < 20 do
 			waited += task.wait(0.25)
 		end
 		if getgenv().DemonicHub_KeyOK then return end
@@ -539,10 +541,39 @@ local function doSubmit()
 	end
 	busy = true
 	-- Not saved here: the protected script saves it only if it's a lifetime key.
-	setStatus("Checking key...", THEME.Success)
-	task.wait(0.35)
-	closeUI()
-	runHub(key)
+	setStatus("Checking key...", THEME.SubText)
+	tween(fieldStroke, 0.15, { Color = THEME.Accent2 })
+
+	-- Run the protected script and wait for it to say whether the key is real.
+	-- (It sets DemonicHub_KeyOK for a real key and DemonicHub_KeyInvalid for a
+	-- fake one. If LuaProtect itself refuses the key, the script never runs
+	-- and neither is set, so that counts as invalid too.)
+	getgenv().DemonicHub_KeyOK = nil
+	getgenv().DemonicHub_KeyInvalid = nil
+	local finished = false
+	task.spawn(function()
+		runHub(key)
+		finished = true
+	end)
+	local waited, sinceFinished = 0, 0
+	while alive and not getgenv().DemonicHub_KeyOK and not getgenv().DemonicHub_KeyInvalid do
+		local dt = task.wait(0.1)
+		waited += dt
+		if finished then sinceFinished += dt end
+		if waited > 30 or sinceFinished > 3 then break end
+	end
+
+	if getgenv().DemonicHub_KeyOK then
+		setStatus("Key accepted!", THEME.Success)
+		tween(fieldStroke, 0.15, { Color = THEME.Success })
+		task.wait(0.35)
+		closeUI()
+	elseif alive then
+		busy = false
+		setStatus("Key Invalid", THEME.Error)
+		tween(fieldStroke, 0.15, { Color = THEME.Error })
+		task.spawn(shake)
+	end
 end
 
 bind(submit.MouseButton1Click:Connect(doSubmit))
