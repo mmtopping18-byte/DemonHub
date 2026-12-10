@@ -82,6 +82,8 @@ local LP_REASONS = {
 	{ "key was paused",            "Key Paused (used on too many accounts)", true },
 	{ "locked to another device",  "Key is locked to another device", true },
 	{ "not valid for this script", "Key Invalid", true },
+	{ "not valid for this service", "Key Invalid", true },
+	{ "needs a key",               "Key Invalid", true },
 	{ "invalid key",               "Key Invalid", true },
 	{ "does not exist",            "Key Invalid", true },
 	{ "no key set",                "Key Invalid", true },
@@ -107,12 +109,34 @@ end
 -- (The script sets DemonicHub_KeyOK for a real key and DemonicHub_KeyInvalid for a
 -- made-up one. If LuaProtect refuses the key, the script never starts, so we read
 -- LuaProtect's message instead, or give up after a while.)
+-- Every try is written to DemonicHub_LoaderLog.txt (the key is shortened, never
+-- written in full): LuaProtect's own messages and what the script answered.
+local LOG_FILE = "DemonicHub_LoaderLog.txt"
+local function writeLog(lines)
+	pcall(function()
+		if writefile then writefile(LOG_FILE, table.concat(lines, "\n")) end
+	end)
+end
+
 local function tryKey(key, openRightAway)
 	resetFlags()
 	local env = getgenv()
 	if openRightAway then env.DemonicHub_Go = true end
 	local reason, keyProblem
+	local t0 = os.clock()
+	local shortKey = #key > 7 and (key:sub(1, 5) .. "..." .. key:sub(-2)) or "(short key)"
+	local lines = { os.date("%Y-%m-%d %H:%M:%S") .. "  trying key " .. shortKey
+		.. (openRightAway and " (saved key)" or " (typed)") }
+	local function note(text)
+		table.insert(lines, string.format("[%5.2fs] %s", os.clock() - t0, text))
+		writeLog(lines)
+	end
 	local conn = LogService.MessageOut:Connect(function(msg)
+		msg = tostring(msg)
+		local low = string.lower(msg)
+		if low:find("luaprotect", 1, true) or low:find("demonic", 1, true) then
+			note(msg:sub(1, 300))
+		end
 		if not reason then reason, keyProblem = lpReason(msg) end
 	end)
 	local finished = false
@@ -121,9 +145,14 @@ local function tryKey(key, openRightAway)
 		finished = true
 	end)
 	local waited, sinceFinished = 0, 0
+	local started = false
 	while not env.DemonicHub_KeyOK and not env.DemonicHub_KeyInvalid and not reason do
 		local dt = task.wait(0.1)
 		waited += dt
+		if env.DemonicHub_Checking and not started then
+			started = true
+			note("the script started its key check")
+		end
 		if finished then sinceFinished += dt end
 		if waited > 60 then break end
 		-- LuaProtect has finished and the script never started its check: refused
@@ -132,14 +161,20 @@ local function tryKey(key, openRightAway)
 	conn:Disconnect()
 	if env.DemonicHub_KeyOK then
 		env.DemonicHub_Ran = true -- loaded once in this server
+		note("RESULT: accepted (the script started)")
 		return true
 	end
 	if env.DemonicHub_KeyInvalid then
+		note("RESULT: Key Invalid (the script itself refused the key)")
 		return false, "Key Invalid", true
 	end
 	if not reason and env.DemonicHub_Ran then
+		note("RESULT: already loaded in this server")
 		return false, ALREADY_LOADED, false
 	end
+	note("RESULT: " .. (reason and ("LuaProtect refused: " .. reason)
+		or "Key Invalid (the script never started, and LuaProtect gave no reason I recognise)")
+		.. string.format(" - waited %.0fs", waited))
 	return false, reason or "Key Invalid", reason == nil or keyProblem
 end
 
