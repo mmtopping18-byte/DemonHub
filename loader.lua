@@ -48,6 +48,20 @@ local function openDiscordInvite()
 	return false
 end
 
+-- Messages between this loader and the protected script (all in getgenv()):
+--   DemonicHub_FromLoader  loader is showing the messages, so the script shows no pop-ups
+--   DemonicHub_Checking    script has started checking the key
+--   DemonicHub_KeyOK       key accepted        DemonicHub_KeyInvalid  key refused
+--   DemonicHub_Go          loader is done; the script may open its window
+local function resetFlags()
+	local env = getgenv()
+	env.DemonicHub_FromLoader = true
+	env.DemonicHub_Checking = nil
+	env.DemonicHub_KeyOK = nil
+	env.DemonicHub_KeyInvalid = nil
+	env.DemonicHub_Go = nil
+end
+
 local function runHub(key)
 	getgenv().script_key = key
 	local ok, err = pcall(function()
@@ -62,8 +76,8 @@ local startMessage = ""
 if isfile and isfile(SAVE_FILE) then
 	local saved = readfile(SAVE_FILE)
 	if saved and #saved > 0 then
-		getgenv().DemonicHub_KeyOK = nil
-		getgenv().DemonicHub_KeyInvalid = nil
+		resetFlags()
+		getgenv().DemonicHub_Go = true -- no key box to wait for
 		task.spawn(runHub, saved)
 		-- The protected script sets DemonicHub_KeyOK once it has checked the key is real
 		-- (or DemonicHub_KeyInvalid if it isn't).
@@ -541,38 +555,46 @@ local function doSubmit()
 	end
 	busy = true
 	-- Not saved here: the protected script saves it only if it's a lifetime key.
-	setStatus("Checking key...", THEME.SubText)
+	setStatus("Checking Key...", THEME.SubText)
 	tween(fieldStroke, 0.15, { Color = THEME.Accent2 })
 
 	-- Run the protected script and wait for it to say whether the key is real.
 	-- (It sets DemonicHub_KeyOK for a real key and DemonicHub_KeyInvalid for a
 	-- fake one. If LuaProtect itself refuses the key, the script never runs
 	-- and neither is set, so that counts as invalid too.)
-	getgenv().DemonicHub_KeyOK = nil
-	getgenv().DemonicHub_KeyInvalid = nil
+	resetFlags()
 	local finished = false
 	task.spawn(function()
 		runHub(key)
 		finished = true
 	end)
+	local env = getgenv()
 	local waited, sinceFinished = 0, 0
-	while alive and not getgenv().DemonicHub_KeyOK and not getgenv().DemonicHub_KeyInvalid do
+	while alive and not env.DemonicHub_KeyOK and not env.DemonicHub_KeyInvalid do
 		local dt = task.wait(0.1)
 		waited += dt
 		if finished then sinceFinished += dt end
-		if waited > 30 or sinceFinished > 3 then break end
+		if waited > 30 then break end
+		-- LuaProtect has finished and the script never started its check: refused
+		if sinceFinished > 4 and not env.DemonicHub_Checking then break end
 	end
 
-	if getgenv().DemonicHub_KeyOK then
-		setStatus("Key accepted!", THEME.Success)
+	if env.DemonicHub_KeyOK then
+		setStatus("Key Accepted", THEME.Success)
 		tween(fieldStroke, 0.15, { Color = THEME.Success })
-		task.wait(0.35)
+		task.wait(0.8)
+		setStatus("Executing Script...", THEME.Accent3)
+		task.wait(0.9)
 		closeUI()
-	elseif alive then
-		busy = false
-		setStatus("Key Invalid", THEME.Error)
-		tween(fieldStroke, 0.15, { Color = THEME.Error })
-		task.spawn(shake)
+		env.DemonicHub_Go = true -- the script opens its window now
+	else
+		env.DemonicHub_Go = true -- nothing left to wait for
+		if alive then
+			busy = false
+			setStatus("Key Invalid", THEME.Error)
+			tween(fieldStroke, 0.15, { Color = THEME.Error })
+			task.spawn(shake)
+		end
 	end
 end
 
