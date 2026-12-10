@@ -655,4 +655,3 @@ bind(submit.MouseButton1Click:Connect(doSubmit))
 bind(box.FocusLost:Connect(function(enterPressed)
 	if enterPressed then doSubmit() end
 end))
--- ===== CONFIG =====
