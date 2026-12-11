@@ -65,6 +65,8 @@ end
 
 local function runHub(key)
 	getgenv().script_key = key
+	-- Auto Farm server hop: runs this address again in the new server, with the same key
+	getgenv().DemonicHub_ScriptUrl = LOADER_URL
 	local ok, err = pcall(function()
 		loadstring(game:HttpGet(LOADER_URL))()
 	end)
