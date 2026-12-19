@@ -3,6 +3,7 @@ local LOADER_URL  = "https://cdn.luaprotect.dev/u/1e1cc5/lAuMLb6Dzu88p4Bj"
 local GET_KEY_URL = "https://discord.gg/jZJEsQfuhs"
 local HUB_NAME    = "Demonic Hub"
 local SAVE_FILE   = "DemonicHub_Key.txt"
+local CHRISTMAS   = true -- lights, mistletoe, snow and the Santa hat (false = the normal look)
 
 local THEME = {
 	Bg1     = Color3.fromRGB(22, 10, 16),   -- card top
@@ -357,13 +358,13 @@ local function label(props)
 	return l
 end
 
--- Title with moving gradient
+-- Title with moving gradient (further right at Christmas: the logo is beside it)
 local title = label({
-	Size = UDim2.new(1, -60, 0, 30),
-	Position = UDim2.fromOffset(20, 16),
+	Size = CHRISTMAS and UDim2.new(1, -128, 0, 30) or UDim2.new(1, -60, 0, 30),
+	Position = UDim2.fromOffset(CHRISTMAS and 84 or 20, 16),
 	Text = string.upper(HUB_NAME),
 	Font = Enum.Font.GothamBlack,
-	TextSize = 24,
+	TextSize = CHRISTMAS and 23 or 24,
 	TextXAlignment = Enum.TextXAlignment.Left,
 	TextColor3 = Color3.new(1, 1, 1),
 })
@@ -376,10 +377,10 @@ titleGrad.Color = ColorSequence.new({
 titleGrad.Parent = title
 
 label({
-	Size = UDim2.new(1, -40, 0, 16),
-	Position = UDim2.fromOffset(20, 46),
+	Size = CHRISTMAS and UDim2.new(1, -96, 0, 16) or UDim2.new(1, -40, 0, 16),
+	Position = UDim2.fromOffset(CHRISTMAS and 84 or 20, 46),
 	Text = "KEY SYSTEM  •  Enter your key to continue",
-	TextSize = 12,
+	TextSize = CHRISTMAS and 11 or 12,
 	TextColor3 = THEME.SubText,
 	TextXAlignment = Enum.TextXAlignment.Left,
 })
@@ -510,7 +511,7 @@ local getKey = makeButton("Get Key", 0.5, 5, false)
 local status = label({
 	Size = UDim2.new(1, -40, 0, 30),
 	Position = UDim2.fromOffset(20, 186),
-	Text = startMessage,
+	Text = (startMessage == "" and CHRISTMAS) and "Merry Christmas from Demonic Hub" or startMessage,
 	TextSize = 13,
 	TextWrapped = true,
 	TextColor3 = startMessage ~= "" and THEME.Error or THEME.SubText,
@@ -617,6 +618,317 @@ task.spawn(function()
 		task.wait(0.12)
 	end
 end)
+
+-- ===== Christmas decorations =====
+-- Lights on a wire and mistletoe round a window's edges, a Santa hat for the
+-- DH logo, and snow. All drawn from plain frames, so there's nothing to
+-- download and it works on every executor. (The loader and the script have
+-- the same copy of this.)
+local function makeXmas()
+	local X = { bulbs = {} }
+	local function rgb(r, g, b)
+		return Color3.fromRGB(r, g, b)
+	end
+	local LIGHTS = { rgb(255, 50, 70), rgb(255, 200, 60), rgb(60, 230, 120), rgb(70, 170, 255), rgb(255, 90, 210) }
+	local LEAVES = { rgb(47, 143, 70), rgb(67, 171, 88), rgb(37, 122, 58), rgb(92, 191, 104) }
+	local WIRE = rgb(44, 112, 66)
+	local UNIT = 100 -- pixels across a holder: the pieces in it use fractions of
+	-- that, because offsets are rounded to whole pixels
+
+	-- An invisible holder whose middle is at `position`; pieces are placed from there
+	function X.holder(parent, position, z, rotation)
+		local f = Instance.new("Frame")
+		f.Name = "Xmas"
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = position
+		f.Size = UDim2.fromOffset(UNIT, UNIT)
+		f.BackgroundTransparency = 1
+		f.BorderSizePixel = 0
+		f.Rotation = rotation or 0
+		f.ZIndex = z or 1
+		f.Parent = parent
+		return f
+	end
+
+	-- A rounded piece, its middle at x, y
+	local function piece(holder, x, y, w, h, colour, rotation, z, clear, square)
+		local f = Instance.new("Frame")
+		f.AnchorPoint = Vector2.new(0.5, 0.5)
+		f.Position = UDim2.fromScale(0.5 + x / UNIT, 0.5 + y / UNIT)
+		f.Size = UDim2.fromScale(w / UNIT, h / UNIT)
+		f.BackgroundColor3 = colour
+		f.BackgroundTransparency = clear or 0
+		f.BorderSizePixel = 0
+		f.Rotation = rotation or 0
+		f.ZIndex = z or 1
+		f:SetAttribute("KeepColour", true)
+		if not square then
+			local c = Instance.new("UICorner")
+			c.CornerRadius = UDim.new(1, 0)
+			c.Parent = f
+		end
+		f.Parent = holder
+		return f
+	end
+
+	-- One bulb hanging off the wire at x, y. angle 0 = pointing down
+	local function bulb(holder, x, y, angle)
+		local colour = LIGHTS[#X.bulbs % #LIGHTS + 1]
+		local s, c = math.sin(math.rad(angle)), math.cos(math.rad(angle))
+		local function at(lx, ly)
+			return x + lx * c - ly * s, y + lx * s + ly * c
+		end
+		local gx, gy = at(0, 6)
+		local far = piece(holder, gx, gy, 21, 21, colour, 0, 1, 0.88)
+		local near = piece(holder, gx, gy, 14, 14, colour, 0, 1, 0.75)
+		local cx, cy = at(0, 0.8)
+		piece(holder, cx, cy, 4, 4, rgb(28, 58, 38), angle, 3, 0, true)
+		local body = piece(holder, gx, gy, 6.4, 9.6, colour, angle, 4)
+		local hx, hy = at(-1, 4.6)
+		piece(holder, hx, hy, 1.7, 3.2, rgb(255, 255, 255), angle, 5, 0.2)
+		table.insert(X.bulbs, { far = far, near = near, body = body })
+	end
+
+	-- A wire from (x0, y0) to (x1, y1) in `count` loops that hang out by
+	-- `sag` towards (nx, ny), a bulb on each. skip = the loop with no bulb
+	local function lights(holder, x0, y0, x1, y1, count, nx, ny, sag, angle, skip)
+		for i = 0, count - 1 do
+			local ax, ay = x0 + (x1 - x0) * i / count, y0 + (y1 - y0) * i / count
+			local bx, by = x0 + (x1 - x0) * (i + 1) / count, y0 + (y1 - y0) * (i + 1) / count
+			local px, py = ax, ay
+			for step = 1, 4 do
+				local t = step / 4
+				local out = 4 * t * (1 - t) * sag
+				local qx, qy = ax + (bx - ax) * t + nx * out, ay + (by - ay) * t + ny * out
+				local dx, dy = qx - px, qy - py
+				piece(holder, (px + qx) / 2, (py + qy) / 2, math.sqrt(dx * dx + dy * dy) + 1, 2.2, WIRE,
+					math.deg(math.atan2(dy, dx)), 2)
+				px, py = qx, qy
+			end
+			if i + 1 ~= skip then
+				bulb(holder, (ax + bx) / 2 + nx * sag, (ay + by) / 2 + ny * sag, angle + (i % 2 == 0 and -9 or 9))
+			end
+		end
+	end
+
+	-- A leaf from x, y outwards: three rounded pieces make the pointed shape
+	local function leaf(holder, x, y, angle, length, colour, z)
+		local s, c = math.sin(math.rad(angle)), math.cos(math.rad(angle))
+		local function layer(middle, long, wide, shade, zed)
+			piece(holder, x + c * length * middle, y + s * length * middle, length * long, length * wide, shade, angle, zed)
+		end
+		layer(0.5, 1.06, 0.2, rgb(18, 70, 36), z)
+		layer(0.5, 0.8, 0.4, rgb(18, 70, 36), z)
+		layer(0.5, 0.98, 0.14, colour, z + 1)
+		layer(0.5, 0.82, 0.25, colour, z + 1)
+		layer(0.5, 0.62, 0.34, colour, z + 1)
+		layer(0.5, 0.84, 0.035, rgb(180, 230, 160), z + 2)
+	end
+
+	local function berry(holder, x, y, size, red, z)
+		piece(holder, x, y, size + 1.2, size + 1.2, red and rgb(120, 10, 24) or rgb(160, 172, 144), 0, z)
+		piece(holder, x, y, size, size, red and rgb(230, 30, 50) or rgb(246, 248, 238), 0, z + 1)
+		piece(holder, x - size * 0.16, y - size * 0.16, size * 0.34, size * 0.34,
+			red and rgb(255, 160, 168) or rgb(255, 255, 255), 0, z + 2)
+	end
+
+	-- A sprig of mistletoe pointing `angle`; reds = places for red berries
+	function X.sprig(parent, position, angle, size, reds, z)
+		local holder = X.holder(parent, position, z or 8)
+		for i, turn in ipairs({ -72, 72, -38, 38, 0 }) do
+			leaf(holder, 0, 0, angle + turn, (turn == 0 and 27 or 23) * size, LEAVES[i % 4 + 1], i * 3)
+		end
+		leaf(holder, 0, 0, angle - 20, 16 * size, LEAVES[4], 18)
+		leaf(holder, 0, 0, angle + 22, 16 * size, LEAVES[2], 18)
+		for i, spot in ipairs({ { -2, -2 }, { 3.6, 0.8 }, { -0.8, 4.2 } }) do
+			berry(holder, spot[1] * size, spot[2] * size, 6.4 * size, false, 22 + i * 3)
+		end
+		for _, spot in ipairs(reds or {}) do
+			berry(holder, spot[1], spot[2], 6, true, 34)
+		end
+		return holder
+	end
+
+	-- Everything round a window of w x h. parent: a frame exactly over it.
+	-- Returns the parts that have to hide while only its title bar shows.
+	function X.frame(parent, w, h, gap)
+		local across = math.max(3, math.floor((w - 20) / gap / 2) * 2 + 1) -- (odd: one in the middle)
+		local down = math.max(2, math.floor((h - 24) / gap + 0.5))
+		local middle = (across + 1) / 2
+		local low = {}
+		local top = X.holder(parent, UDim2.fromOffset(0, 0), 6)
+		lights(top, 10, -1, w - 10, -1, across, 0, -1, 2.4, 180, middle)
+		local right = X.holder(parent, UDim2.new(1, 0, 0, 0), 6)
+		lights(right, 1, 12, 1, h - 12, down, 1, 0, 3.6, -90)
+		local bottom = X.holder(parent, UDim2.new(0, 0, 1, 0), 6)
+		lights(bottom, w - 10, 1, 10, 1, across, 0, 1, 3.6, 0, middle)
+		local left = X.holder(parent, UDim2.fromOffset(0, 0), 6)
+		lights(left, -1, h - 12, -1, 12, down, -1, 0, 3.6, 90)
+		X.sprig(parent, UDim2.fromOffset(1, 3), -135, 0.95)
+		X.sprig(parent, UDim2.new(1, -2, 0, 2), -45, 1.15, { { -11, -5 }, { 7, 11 } })
+		X.sprig(parent, UDim2.new(0.5, 0, 0, -3), -90, 0.8)
+		table.insert(low, right)
+		table.insert(low, bottom)
+		table.insert(low, left)
+		table.insert(low, X.sprig(parent, UDim2.new(1, -3, 1, -2), 45, 1.05, { { -10, 7 } }))
+		table.insert(low, X.sprig(parent, UDim2.new(0, 3, 1, -3), 135, 1.15, { { 11, 8 }, { -8, -11 } }))
+		table.insert(low, X.sprig(parent, UDim2.new(0.5, 0, 1, 3), 90, 0.8))
+		return low
+	end
+
+	-- A Santa hat; `position` is where the middle of its fur band goes
+	function X.hat(parent, position, size, z)
+		local holder = X.holder(parent, position, z or 20, -13)
+		-- the red part's outline (four curves), cut into thin rows
+		local points = {}
+		for _, b in ipairs({
+			{ -17, 1, -15, -16, -4, -27, 10, -25 },
+			{ 10, -25, 20, -23, 25, -14, 25, -5 },
+			{ 25, -5, 20, -11, 16, -13, 12, -11 },
+			{ 12, -11, 15, -7, 16, -3, 16, 1 },
+		}) do
+			for step = 0, 11 do
+				local t = step / 12
+				local u = 1 - t
+				table.insert(points, {
+					u * u * u * b[1] + 3 * u * u * t * b[3] + 3 * u * t * t * b[5] + t * t * t * b[7],
+					u * u * u * b[2] + 3 * u * u * t * b[4] + 3 * u * t * t * b[6] + t * t * t * b[8],
+				})
+			end
+		end
+		table.insert(points, { 16, 1 })
+		local ROW = 0.7
+		for y = -25.2, 0.6, ROW do
+			local cuts = {}
+			for i = 1, #points do
+				local p, q = points[i], points[i % #points + 1]
+				if (p[2] <= y) ~= (q[2] <= y) then
+					table.insert(cuts, p[1] + (y - p[2]) / (q[2] - p[2]) * (q[1] - p[1]))
+				end
+			end
+			table.sort(cuts)
+			for i = 1, #cuts - 1, 2 do
+				-- darker towards the brim, and the hanging tip darker than the rest
+				local dark = math.min(1, (y + 25) / 34 + (i > 1 and 0.3 or 0))
+				piece(holder, (cuts[i] + cuts[i + 1]) / 2 * size, y * size, (cuts[i + 1] - cuts[i] + 0.4) * size,
+					(ROW + 0.6) * size, rgb(255, 62, 82):Lerp(rgb(170, 12, 36), dark), 0, 1, 0, true)
+			end
+		end
+		piece(holder, -0.75 * size, 0.8 * size, 39.5 * size, 8.8 * size, rgb(255, 255, 255), 0, 3)
+		piece(holder, -0.75 * size, 3 * size, 34.5 * size, 2.8 * size, rgb(214, 220, 234), 0, 4)
+		piece(holder, 25.5 * size, -3 * size, 9.4 * size, 9.4 * size, rgb(255, 255, 255), 0, 5)
+		piece(holder, 26.8 * size, -1.5 * size, 4 * size, 4 * size, rgb(220, 225, 238), 0, 6)
+		return holder
+	end
+
+	-- The lights twinkle: call now and then with the time
+	function X.twinkle(t)
+		for i, b in ipairs(X.bulbs) do
+			local level = 0.5 + 0.5 * math.sin(t * 2.4 + i * 2.1)
+			b.far.BackgroundTransparency = 0.96 - 0.12 * level
+			b.near.BackgroundTransparency = 0.9 - 0.22 * level
+			b.body.BackgroundTransparency = 0.35 * (1 - level)
+		end
+	end
+
+	-- One snowflake falling down `layer`
+	function X.flake(layer, z)
+		local size = math.random(2, 4)
+		local x = math.random()
+		local f = Instance.new("Frame")
+		f.Size = UDim2.fromOffset(size, size)
+		f.Position = UDim2.new(x, 0, 0, -6)
+		f.BackgroundColor3 = rgb(255, 255, 255)
+		f.BackgroundTransparency = math.random(45, 75) / 100
+		f.BorderSizePixel = 0
+		f.ZIndex = z or 1
+		f:SetAttribute("KeepColour", true)
+		local c = Instance.new("UICorner")
+		c.CornerRadius = UDim.new(1, 0)
+		c.Parent = f
+		f.Parent = layer
+		local seconds = math.random(45, 80) / 10
+		TweenService:Create(f, TweenInfo.new(seconds, Enum.EasingStyle.Linear), {
+			Position = UDim2.new(x + (math.random() - 0.5) * 0.12, 0, 1, 6),
+		}):Play()
+		task.delay(seconds, function()
+			f:Destroy()
+		end)
+	end
+
+	return X
+end
+-- =================================
+
+-- (in a pcall: if anything in here ever fails, the key box still works)
+if CHRISTMAS then
+	local ok, err = pcall(function()
+		local X = makeXmas()
+		-- over the card, not inside it (the card cuts off anything past its edges)
+		local layer = Instance.new("Frame")
+		layer.Size = UDim2.fromScale(1, 1)
+		layer.BackgroundTransparency = 1
+		layer.ZIndex = 4
+		layer.Parent = holder
+		X.frame(layer, 370, 226, 33)
+
+		-- The DH logo, and its hat
+		local disc = Instance.new("Frame")
+		disc.AnchorPoint = Vector2.new(0.5, 0.5)
+		disc.Position = UDim2.fromOffset(47, 40)
+		disc.Size = UDim2.fromOffset(50, 50)
+		disc.BackgroundColor3 = Color3.fromRGB(20, 9, 13)
+		disc.BorderSizePixel = 0
+		disc.ZIndex = 3
+		disc.Parent = card
+		corner(disc, 25)
+		local ring = Instance.new("UIStroke")
+		ring.Thickness = 2
+		ring.Color = Color3.new(1, 1, 1)
+		ring.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+		ring.Parent = disc
+		local ringGrad = Instance.new("UIGradient")
+		ringGrad.Color = ColorSequence.new({
+			ColorSequenceKeypoint.new(0, Color3.fromRGB(255, 150, 40)),
+			ColorSequenceKeypoint.new(0.45, Color3.fromRGB(240, 45, 75)),
+			ColorSequenceKeypoint.new(0.8, Color3.fromRGB(215, 40, 140)),
+			ColorSequenceKeypoint.new(1, Color3.fromRGB(165, 40, 235)),
+		})
+		ringGrad.Rotation = -45
+		ringGrad.Parent = ring
+		local letters = label({
+			Parent = disc,
+			Size = UDim2.fromScale(1, 1),
+			Position = UDim2.fromOffset(0, 1),
+			Text = "DH",
+			Font = Enum.Font.GothamBlack,
+			TextSize = 21,
+			TextColor3 = Color3.new(1, 1, 1),
+			ZIndex = 4,
+		})
+		local lettersGrad = Instance.new("UIGradient")
+		lettersGrad.Color = ColorSequence.new(Color3.fromRGB(255, 95, 115), Color3.fromRGB(220, 25, 55))
+		lettersGrad.Rotation = 90
+		lettersGrad.Parent = letters
+		X.hat(layer, UDim2.fromOffset(42, 20), 0.86, 20)
+
+		local t, last = 0, -1
+		bind(RunService.RenderStepped:Connect(function(dt)
+			t = t + dt
+			if t - last > 0.07 then
+				last = t
+				X.twinkle(t)
+			end
+		end))
+		task.spawn(function()
+			while alive do
+				X.flake(embers, 2)
+				task.wait(0.25)
+			end
+		end)
+	end)
+	if not ok then warn("[" .. HUB_NAME .. "] Christmas decorations: " .. tostring(err)) end
+end
 
 -- Open animation
 tween(dim, 0.4, { BackgroundTransparency = 0.45 })
